@@ -38,6 +38,10 @@ jobs:
             if [ "$n" = 3 ]; then exit 1; fi
             sleep 10
           done
+          git -c http.version=HTTP/1.1 submodule update --init --recursive --depth 1 --jobs 3 -- \
+            TMessagesProj/jni/twidget/twidget TMessagesProj/jni/twidget/widget-sandbox
+          test -s TMessagesProj/jni/twidget/widget-sandbox/packages/ios/Sources/CQuickJS/quickjs/quickjs.c
+          test -s TMessagesProj/jni/twidget/twidget/litehtml/src/document.cpp
           git submodule status
           df -h .
 
@@ -82,7 +86,7 @@ jobs:
             -Pandroid.injected.signing.key.alias=androiddebugkey \
             -Pandroid.injected.signing.key.password=android \
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
-            :TMessagesProj_App:assembleAfatDebug --stacktrace
+            :TMessagesProj:compileDebugJavaWithJavac :TMessagesProj_App:assembleAfatDebug --stacktrace
 
       - name: Check APK package, ARM64 libraries and signature
         shell: bash
