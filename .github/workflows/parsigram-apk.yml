@@ -14,7 +14,7 @@ jobs:
     name: Android ARM64 test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'workflow_dispatch' || github.event.before == 'fbea07ef65fdd093ad70c57e5b4feae20705faef')
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'workflow_dispatch' || github.event.before == 'd38f87ee7291dccb16aa643886cfe1c664d1aa68')
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '3'
       ANDROID_NDK_VERSION: '27.2.12479018'
@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            RECIPIENT='MIIENTCCAp2gAwIBAgIUHt6KRLGRRd+7IuTmLzxsquOgl1AwDQYJKoZIhvcNAQELBQAwKjEoMCYGA1UEAwwfUGFyc2lHcmFtIEFuZHJvaWQgdGVzdCBkZWxpdmVyeTAeFw0yNjEyMjcyMDI3MjdaFw0yNzAxMDMyMDI3MjdaMCoxKDAmBgNVBAMMH1BhcnNpR3JhbSBBbmRyb2lkIHRlc3QgZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC2+s3GU43UbLME47Oj3y08F9M/5b4ryB2Bqrl1dvLh81n69+vWRaujhYd6ua/3MkPj6JTZuJlG5xfiGPZMvuqW6n/gDFCHC+Q656fxcM+1wcM5627Eajw4MoHyFSYg31G4abqy6eNTOaMWjvNg05WV4GVdvPuRgENvwrm+w1oNuBsLLkvIuiwLopqyjTPSLSadJeHta83SLLvdBqjzoAF3OFoOvxluWKJcwwP+xD/0pGZiZDvI1NTifhoQm8Quz8EY0coKPFHhwGffEgS8CN7KhK9eFXSNA1PPIgTuZ8iNF5KO0AQAFxkFlyxhBDXt8lU/SIOgIVb8jNjPYzm0BLJf/0/IVAMpdDd4NFLrKXW//x1AWI+sNK4gE52sVSWzJkJ/Ky/QBv2whTvpNjuJz4HMxsNTYbYMDjvFJDOAd+8Cp4skHaM4lAHeb66vqVlv+NLwRaHswpSa48vm1fj6rV87EOPoIW2qlNxmutOLA2zsA24RfPaHo20LG+HZ5THeyJkCAwEAAaNTMFEwHQYDVR0OBBYEFMVhS2T+aI6t6D3dF0BoV0774pHjMB8GA1UdIwQYMBaAFMVhS2T+aI6t6D3dF0BoV0774pHjMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAFCHwtGc6x9rBa8jlFdpxcuNBdpAm7Tg6FaeGiAv1KHzc4snttwCaIsLBrBRIUeBXsmjjPFWHae+qfPiZF7tBDd22plnmWQ4M0DiNVoZAO/n3IIN39PhE2fsiZwSKMszkn2nTa9BKOpJ4+JI9SPXGHyFQZkh8VovZez0twrqk8XlPD16cBJG7ghKduPbmiWvcBPZpHlNeXdJ8Yzmqc03IE+AI9Y+dgMG/mx7vevwvmFfvt3MYJWcHa4uS+/tFwoF8aCEubSWuCK6A4TY2r7JIftZAji59YpaKzXvJsTle5lzflydJB9Y+4Kp0h/3GtWpIA6IV5/mPQOUQojlCUGXaFFGseDvaBzeR2HpwKIbeZI46D/LK97CfHYQf3+FrSMY2m9uDERJHVnV1xsd0iQiKJP+6FLV4unShxvDl4vMGsgNojUHLNdd6jmpptr/WlD+gLj4jDyqu1b0jGtLCy/yD6iV0IK4Z9QFG7ZO0X5GvHLjtf+J4UCDu2rJQvy8LUcjpg=='
+            RECIPIENT='MIIEHzCCAoegAwIBAgIUYW65dRv+qBB/8MsAg+T9X4ogQBowDQYJKoZIhvcNAQELBQAwHzEdMBsGA1UEAwwUUGFyc2lHcmFtIGdsYXNzIHRlc3QwHhcNMjYxMjI3MjEwNzU0WhcNMjcwMTAzMjEwNzU0WjAfMR0wGwYDVQQDDBRQYXJzaUdyYW0gZ2xhc3MgdGVzdDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAN73Dlz15BX7i4rLDpcFqNUDe54DYMVupRCiXtT/RtZR3KP8PTfP9JZFeykul42Z56W1DGP/V7agjgPRZKjiCfkNES2sydhc1rf+5pnkUt3euDB1U26bFtXQXJcrmbKVvraW6qYH8YF1E/5mB9klyktCtz/HwvSnMxTbWqemBTw1J1pjTZWEadcM/4ZclNKwXxJCvaNOMVPW4Kid7wM1tH6inBwVj+NR01gVgbdt/X7A6C3xfbX/SCgBQ8+s4QltOgwqfbgR4q2vv2tXKAOrSoNo4HXV+OL7e/N954Gj7JVE0Lb7gu75ORBvB9ORLD6K3mg3au7V0zV2o8nJBSgXwxfLxAbIX8rHmKWNFg/PvLuQmiA2PiT9cVK7TzkwKdn+XijJisp+SDm2pE1//ndX3Frscb3roQJO1yKVH6Ti3M9fDxDEc+sE1sfcxZEfZIu9zlkPZ52CToVwQSinUFP7dhrs5rd76S3PJfpH2k+ZpJhfWlw2E303ZJL9DDu7YNhrwQIDAQABo1MwUTAdBgNVHQ4EFgQUAsRfOSxQKLHv5C4ESAgQBuD+LLUwHwYDVR0jBBgwFoAUAsRfOSxQKLHv5C4ESAgQBuD+LLUwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAbhH5+UGqflgwb/AhfuZafMqNN151IoJaFjPFNHNSeDWgNMZXxosLPjmenl0TA7NtKdLTcCIBMvTZaDD0N+G/xWyETaySBNfCyUWK8mlbH5Oun6O7eYX4rqKpEGwhDnziJn3f+Z7Mpv4s90O1FzBvq1qrwzQfSdfYuqM6Q/ced4TH9FwudUfYPTs2ErPzBNdOaHxn3tpfPgqx85YDTFDyr6itaHtz2bBTjYDYoQ3keAYNT2KIN8Ggld81j2DfA92SLuay2TW46KRxAmEeMWbQPzUnMweNH9GIfBV6KBCRIi/1PKdfvh9oZ9d1mTRdf7AReNIN/8RnTkWvqfoLgwtBtV5+GPEdwUHpuP6JIZbxLjWfomAb6WQCgmvVMCEg0jsxdpT3lYgzGQ9Ogb3e/ioREEbi8YdWKmRkORdLqKDRSA7x0ShNQDd12O/sLPXP7PZF91AlvKgy2qyxh1Q/5sMiP3xQzJlnDbk4bYV+JFTe2ucLZnT6GJTtJp4CxZWsuypR'
           fi
           : "${RECIPIENT:?Configure APK_RECIPIENT_DER before manual dispatch}"
           printf '%s' "$RECIPIENT" | base64 -d | openssl x509 -inform DER -out "$RUNNER_TEMP/recipient.pem"
@@ -94,6 +94,22 @@ jobs:
           path.write_text(source)
           PY
 
+      - name: Isolate the Glass preview from existing Beta installations
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          # Runner-only preview identity. Keep the repository's regular app unchanged.
+          def change(file, old, new):
+              path = Path(file)
+              data = path.read_text()
+              if data.count(old) != 1:
+                  raise SystemExit('Unexpected preview configuration: ' + file)
+              path.write_text(data.replace(old, new))
+          change('TMessagesProj_App/build.gradle', 'applicationIdSuffix ".beta"', 'applicationIdSuffix ".beta.glass"')
+          change('TMessagesProj_App/google-services.json', '"Parsigram.dezhcode.app.beta"', '"Parsigram.dezhcode.app.beta.glass"')
+          change('TMessagesProj/src/main/res/values/strings.xml', 'name="AppNameBeta">Parsigram Beta<', 'name="AppNameBeta">Parsigram Glass<')
+          PY
+
       - name: Build debug APK from this revision
         shell: bash
         run: |
@@ -151,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='Parsigram.dezhcode.app.beta.glass'" "$RUNNER_TEMP/badging.txt"
           grep '^native-code:' "$RUNNER_TEMP/badging.txt"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/merged.xml"
           python3 - <<'PY'
@@ -207,11 +223,11 @@ jobs:
           adb shell getprop ro.product.cpu.abilist
           # Never pass -t here. A normal installation must succeed.
           adb install dist/ParsiGram-arm64-debug.apk
-          adb shell pm path Parsigram.dezhcode.app.beta | grep -F 'base.apk'
+          adb shell pm path Parsigram.dezhcode.app.beta.glass | grep -F 'base.apk'
           echo 'Android 12 installation passed without -t.' >> "$GITHUB_STEP_SUMMARY"
-          adb shell am start -W -n Parsigram.dezhcode.app.beta/org.telegram.ui.LaunchActivity
+          adb shell am start -W -n Parsigram.dezhcode.app.beta.glass/org.telegram.ui.LaunchActivity
           sleep 6
-          adb shell pidof Parsigram.dezhcode.app.beta
+          adb shell pidof Parsigram.dezhcode.app.beta.glass
 
       - name: Encrypt tested APK before upload
         run: |

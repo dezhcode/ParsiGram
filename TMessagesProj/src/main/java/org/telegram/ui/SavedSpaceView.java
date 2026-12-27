@@ -6,7 +6,9 @@ import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -41,6 +43,9 @@ import org.telegram.ui.Cells.SharedDocumentCell;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CombinedDrawable;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
@@ -54,7 +59,7 @@ import java.util.TreeMap;
 
 /** Organizer for the self chat. The host still owns its action bar, composer and send pipeline. */
 final class SavedSpaceView extends LinearLayout {
-    static final int TAB_HEIGHT = 48;
+    static final int TAB_HEIGHT = 56;
     private static final int PAGE = 80;
     private static final int HOME = -1, ALL = 8;
     private static final int[] TYPES = {
@@ -63,7 +68,7 @@ final class SavedSpaceView extends LinearLayout {
     };
     private static final int[] ICONS = {
         R.drawable.msg_photos, R.drawable.msg_video, R.drawable.search_music_filled, R.drawable.msg_sendfile,
-        R.drawable.msg_msgbubble, R.drawable.search_voice_filled, R.drawable.msg_link, R.drawable.msg_other_new_outline
+        R.drawable.msg_msgbubble, R.drawable.search_voice_filled, R.drawable.msg_link, R.drawable.ic_ab_other
     };
     private static final int[] COLORS = {
         Theme.key_avatar_backgroundBlue, Theme.key_avatar_backgroundGreen, Theme.key_avatar_backgroundOrange,
@@ -83,6 +88,7 @@ final class SavedSpaceView extends LinearLayout {
     private final SavedSpaceStore store;
     private final ScrollSlidingTextTabStrip tabs;
     private final RecyclerListView list;
+    private final ArrayList<BlurredBackgroundDrawable> panels = new ArrayList<>();
     private final ArrayList<Row> rows = new ArrayList<>();
     private final TreeMap<Integer, MessageObject> messages = new TreeMap<>(Collections.reverseOrder());
     private final HashSet<Integer> deleted = new HashSet<>();
@@ -122,12 +128,17 @@ final class SavedSpaceView extends LinearLayout {
             }
             @Override public void onPageScrolled(float progress) {}
         });
-        addView(tabs, LayoutHelper.createLinear(MATCH_PARENT, TAB_HEIGHT));
+        // The tab strip sizes the glass and clips its indicator seven dp inside its bounds.
+        tabs.setBlurredBackground(host.getGlassHintFactory().create(tabs,
+                BlurredBackgroundProviderImpl.topPanelChatActivity(theme)).setPadding(dp(7)));
+        addView(tabs, LayoutHelper.createLinear(MATCH_PARENT, TAB_HEIGHT, 4, 0, 4, 0));
         list = new RecyclerListView(context, theme);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setAdapter(new Adapter());
         list.setItemAnimator(null);
-        list.setPadding(dp(10), dp(8), dp(10), dp(12));
+        list.setPadding(dp(11), dp(4), dp(11), dp(14));
+        list.setSelectorRadius(dp(20));
+        list.addItemDecoration(new GlassSections());
         list.setClipToPadding(false);
         list.setOnItemClickListener((v, position) -> {
             if (position < 0 || position >= rows.size()) return;
@@ -151,10 +162,54 @@ final class SavedSpaceView extends LinearLayout {
     }
 
     void updateTheme() {
-        setBackgroundColor(color(Theme.key_windowBackgroundGray));
-        tabs.setBackgroundColor(color(Theme.key_windowBackgroundWhite));
+        // The chat list is GONE while browsing. Leave its actual wallpaper visible.
+        for (BlurredBackgroundDrawable panel : panels) panel.updateColors();
+        list.setSelectorDrawableColor(color(Theme.key_listSelector));
         tabs.updateColors();
         list.getAdapter().notifyDataSetChanged();
+    }
+
+    private boolean startsPanel(int index) {
+        int type = rows.get(index).type;
+        return index == 0 || type == HEADER || type == NOTE || type == TOOLS;
+    }
+
+    // Draw one continuous surface per section, never a new glass layer per message.
+    // Clip long, partially visible sections outside the viewport so their corners
+    // don't follow the first and last recycled cells during a scroll.
+    private final class GlassSections extends RecyclerView.ItemDecoration {
+        @Override public void onDraw(Canvas canvas, RecyclerView parent, RecyclerView.State state) {
+            int used = 0, first = -1, last = -1, top = 0, bottom = 0;
+            for (int i = 0; i <= parent.getChildCount(); i++) {
+                View child = parent.getChildAt(i);
+                int p = child == null ? -1 : parent.getChildAdapterPosition(child);
+                if (child != null && (p < 0 || p >= rows.size())) continue;
+                if (first >= 0 && (child == null || startsPanel(p))) {
+                    if (used == panels.size()) {
+                        panels.add(host.getGlassHintFactory().create(list,
+                                BlurredBackgroundProviderImpl.frostedSheet(theme)).setRadius(dp(22)));
+                    }
+                    BlurredBackgroundDrawable panel = panels.get(used++);
+                    if (!startsPanel(first)) top = Math.min(top, -dp(28));
+                    if (last + 1 < rows.size() && !startsPanel(last + 1)) {
+                        bottom = Math.max(bottom, parent.getHeight() + dp(28));
+                    }
+                    panel.setBounds(parent.getPaddingLeft(), top,
+                            parent.getWidth() - parent.getPaddingRight(), bottom);
+                    panel.draw(canvas);
+                    first = -1;
+                }
+                if (child != null) {
+                    if (first < 0) {
+                        first = p;
+                        top = child.getTop();
+                    }
+                    bottom = child.getBottom();
+                    last = p;
+                }
+            }
+            for (int i = used; i < panels.size(); i++) panels.get(i).setBounds(0, 0, 0, 0);
+        }
     }
 
     boolean active() {
@@ -370,7 +425,7 @@ final class SavedSpaceView extends LinearLayout {
         return s == null ? "" : s.toLowerCase(Locale.ROOT).replace('ي', 'ی').replace('ك', 'ک').trim();
     }
 
-    private static final int HEADER = 0, ACTION = 1, FILE = 2, GRID = 3, FOLDER = 4, MESSAGE = 5, NOTE = 6;
+    private static final int HEADER = 0, ACTION = 1, FILE = 2, GRID = 3, FOLDER = 4, MESSAGE = 5, NOTE = 6, TOOLS = 7, STATUS = 8;
 
     private static class Row {
         final int type;
@@ -404,6 +459,24 @@ final class SavedSpaceView extends LinearLayout {
         }
     }
 
+    // Localize only the original preset labels, keeping saved names and IDs intact.
+    private String displayName(Folder f) {
+        if (f.parent == 0) {
+            if (f.id == 1 && "Personal".equals(f.name)) return getString(R.string.ParsiSpacePersonal);
+            if (f.id == 2 && "Projects".equals(f.name)) return getString(R.string.ParsiSpaceProjects);
+            if (f.id == 3 && "Media and entertainment".equals(f.name)) return getString(R.string.ParsiSpaceMedia);
+        }
+        return f.name;
+    }
+
+    private String displayPath(int id) {
+        String path = "";
+        for (Folder f = store.folder(id); f != null; f = store.folder(f.parent)) {
+            path = displayName(f) + (path.isEmpty() ? "" : " / " + path);
+        }
+        return path;
+    }
+
     private void refresh() {
         if (!active()) return;
         if (list.isComputingLayout()) {
@@ -423,16 +496,17 @@ final class SavedSpaceView extends LinearLayout {
             }
             tiles(categories, 4);
         } else {
-            rows.add(new Row(ACTION, folder == 0 ? getString(R.string.ParsiSpaceTitle) : store.path(folder),
+            rows.add(new Row(ACTION, folder == 0 ? getString(R.string.ParsiSpaceTitle) : displayPath(folder),
                     R.drawable.ic_ab_back, () -> back(true)));
         }
+        int firstTool = rows.size();
         if (filter == HOME && query.isEmpty()) {
             header(home ? R.string.ParsiSpaceDrives : R.string.ParsiSpaceFolders);
             ArrayList<Row> children = new ArrayList<>();
             int drive = 0;
             for (Folder f : store.children(folder)) {
-                String name = f.name;
-                if (home && drive < 24) name += "  (" + (char) ('C' + drive++) + ":)";
+                String name = displayName(f);
+                if (home && drive < 24) name += "  \u2066(" + (char) ('C' + drive++) + ":)\u2069";
                 Row row = new Row(FOLDER, name, home ? R.drawable.files_storage : R.drawable.files_folder,
                         () -> navigate(f.id, HOME, ""));
                 row.tint = f.color;
@@ -441,6 +515,7 @@ final class SavedSpaceView extends LinearLayout {
             }
             if (!home && grid) tiles(children, 3);
             else rows.addAll(children);
+            firstTool = rows.size();
             action(home ? R.string.ParsiSpaceNewDrive : R.string.ParsiSpaceNewFolder,
                     R.drawable.msg_addfolder, () -> editFolder(null));
             if (!home) {
@@ -454,6 +529,12 @@ final class SavedSpaceView extends LinearLayout {
         action(R.string.ParsiSpaceFind, R.drawable.msg_search, () ->
                 prompt(getString(R.string.ParsiSpaceSearch), query, text -> navigate(folder, ALL, normalize(text))));
         if (home) action(R.string.ParsiSpaceAll, R.drawable.msg_sendfile, () -> navigate(0, ALL, ""));
+        if (rows.size() > firstTool + 1) {
+            Row tools = new Row(TOOLS, "", rows.size() - firstTool, null);
+            tools.tiles = new ArrayList<>(rows.subList(firstTool, rows.size()));
+            rows.subList(firstTool, rows.size()).clear();
+            rows.add(tools);
+        }
         header(!query.isEmpty() ? R.string.ParsiSpaceResults : home ? R.string.ParsiSpaceRecent :
                 filter == ALL ? R.string.ParsiSpaceAll : filter >= 0 ? TYPES[filter] : R.string.ParsiSpaceContents);
         int count = 0;
@@ -466,12 +547,12 @@ final class SavedSpaceView extends LinearLayout {
             rows.add(row);
             if (++count == 10 && home) break;
         }
-        if (count == 0 && !loading && !failed && fetching.isEmpty()) header(R.string.ParsiSpaceNoItems);
+        if (count == 0 && !loading && !failed && fetching.isEmpty()) rows.add(new Row(STATUS, getString(R.string.ParsiSpaceNoItems), 0, null));
         if (folder != 0) {
             for (int id : store.members(folder)) {
                 if (!messages.containsKey(id)) {
                     if (fetching.contains(id)) {
-                        header(R.string.ParsiSpaceLoading);
+                        rows.add(new Row(STATUS, getString(R.string.ParsiSpaceLoading), 0, null));
                         break;
                     }
                     action(failed ? R.string.ParsiSpaceRetry : R.string.ParsiSpaceFolderMore,
@@ -480,7 +561,7 @@ final class SavedSpaceView extends LinearLayout {
                 }
             }
         } else if (loading) {
-            header(R.string.ParsiSpaceLoading);
+            rows.add(new Row(STATUS, getString(R.string.ParsiSpaceLoading), 0, null));
         } else if (!exhausted && (!home || failed)) {
             action(failed ? R.string.ParsiSpaceRetry : R.string.ParsiSpaceMore, R.drawable.msg_download, this::loadPage);
         }
@@ -489,24 +570,39 @@ final class SavedSpaceView extends LinearLayout {
     }
 
     private void bindGrid(LinearLayout line, Row row) {
+        boolean tools = row.type == TOOLS;
         line.removeAllViews();
+        line.setPadding(dp(4), dp(tools ? 4 : 1), dp(4), dp(4));
         line.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         for (int i = 0; i < row.icon; i++) {
             TextView tile = new TextView(getContext());
-            line.addView(tile, LayoutHelper.createLinear(0, 84, 1f));
+            line.addView(tile, LayoutHelper.createLinear(0, tools ? 66 : 78, 1f));
             if (i >= row.tiles.size()) continue;
             Row item = row.tiles.get(i);
             tile.setText(item.text);
-            tile.setSingleLine();
+            tile.setMaxLines(tools ? 2 : 1);
+            tile.setContentDescription(item.text);
             tile.setEllipsize(TextUtils.TruncateAt.END);
             tile.setGravity(Gravity.CENTER);
-            tile.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-            tile.setTextColor(color(Theme.key_windowBackgroundWhiteBlackText));
-            tile.setBackground(Theme.getSelectorDrawable(false, theme));
-            Drawable icon = Theme.createCircleDrawableWithIcon(dp(40), item.icon);
-            Theme.setCombinedDrawableColor(icon, color(COLORS[item.tint]), false);
-            Theme.setCombinedDrawableColor(icon, color(Theme.key_avatar_text), true);
-            icon.setBounds(0, 0, dp(40), dp(40));
+            tile.setTextSize(TypedValue.COMPLEX_UNIT_DIP, tools ? 12 : 13);
+            int accent = color(Theme.key_windowBackgroundWhiteBlueText);
+            tile.setTextColor(tools ? accent : color(Theme.key_windowBackgroundWhiteBlackText));
+            tile.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(18), 0,
+                    color(Theme.key_listSelector), 0xff000000));
+            Drawable glyph = getResources().getDrawable(item.icon).mutate();
+            glyph.setTint(tools ? accent : color(Theme.key_avatar_text));
+            Drawable icon = glyph;
+            if (!tools) {
+                int tint = color(COLORS[item.tint]);
+                GradientDrawable lens = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{tint, Theme.multAlpha(tint, .68f)});
+                lens.setShape(GradientDrawable.OVAL);
+                lens.setSize(dp(40), dp(40));
+                lens.setStroke(dp(1), Theme.multAlpha(color(Theme.key_avatar_text), .24f));
+                icon = new CombinedDrawable(lens, glyph);
+            }
+            int size = dp(tools ? 23 : 40);
+            icon.setBounds(0, 0, size, size);
             tile.setCompoundDrawables(null, icon, null, null);
             tile.setCompoundDrawablePadding(dp(5));
             tile.setOnClickListener(v -> item.click.run());
@@ -524,8 +620,14 @@ final class SavedSpaceView extends LinearLayout {
         @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
             Context c = parent.getContext();
             View cell;
-            if (type == HEADER || type == NOTE) cell = new HeaderCell(c, theme);
-            else if (type == GRID) cell = new LinearLayout(c);
+            if (type == STATUS || type == NOTE) {
+                TextView status = new TextView(c);
+                status.setGravity(Gravity.CENTER);
+                status.setTextSize(TypedValue.COMPLEX_UNIT_DIP, type == NOTE ? 12 : 14);
+                status.setPadding(dp(16), dp(12), dp(16), dp(16));
+                cell = status;
+            } else if (type == HEADER) cell = new HeaderCell(c, theme);
+            else if (type == GRID || type == TOOLS) cell = new LinearLayout(c);
             else if (type == FILE) cell = new SharedDocumentCell(c, SharedDocumentCell.VIEW_TYPE_DEFAULT, theme);
             else cell = new TextCell(c, theme);
             cell.setLayoutParams(new RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -535,21 +637,17 @@ final class SavedSpaceView extends LinearLayout {
         @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
             Row row = rows.get(position);
             View cell = holder.itemView;
-            int top = position == 0 || row.type == HEADER || row.type == NOTE ? dp(15) : 0;
-            int bottom = position == rows.size() - 1 || rows.get(position + 1).type == HEADER ||
-                    rows.get(position + 1).type == NOTE ? dp(15) : 0;
-            cell.setBackground(Theme.createRoundRectDrawable(top, bottom, color(Theme.key_windowBackgroundWhite)));
+            boolean divider = position + 1 < rows.size() && !startsPanel(position + 1);
             RecyclerView.LayoutParams lp = (RecyclerView.LayoutParams) cell.getLayoutParams();
-            lp.topMargin = position > 0 && top > 0 ? dp(10) : 0;
-            if (row.type == GRID) {
+            lp.topMargin = position > 0 && startsPanel(position) ? dp(10) : 0;
+            if (row.type == GRID || row.type == TOOLS) {
                 bindGrid((LinearLayout) cell, row);
-            } else if (row.type == HEADER || row.type == NOTE) {
-                HeaderCell header = (HeaderCell) cell;
-                header.setText(row.text);
-                if (row.type == NOTE) {
-                    header.setTextSize(12);
-                    header.setTextColor(color(Theme.key_windowBackgroundWhiteGrayText2));
-                }
+            } else if (row.type == HEADER) {
+                ((HeaderCell) cell).setText(row.text);
+            } else if (row.type == STATUS || row.type == NOTE) {
+                TextView label = (TextView) cell;
+                label.setText(row.text);
+                label.setTextColor(color(Theme.key_windowBackgroundWhiteGrayText2));
             } else if (row.type == FILE) {
                 // setDocument() also binds an ImageReceiver. Use Telegram's file
                 // placeholder instead: browsing must not fetch even a thumbnail.
@@ -560,20 +658,20 @@ final class SavedSpaceView extends LinearLayout {
                 String subtitle = AndroidUtilities.formatFileSize(mediaSize(m)) + " · "
                         + LocaleController.formatDateTime(m.messageOwner.date, true);
                 ((SharedDocumentCell) cell).setTextAndValueAndTypeAndThumb(
-                        name, subtitle, ext, null, 0, bottom == 0);
+                        name, subtitle, ext, null, 0, divider);
             } else {
                 TextCell text = (TextCell) cell;
                 if (row.type == FOLDER) {
                     int tint = color(COLORS[row.tint]);
-                    text.setTextAndValueAndColorfulIcon(row.text, row.value, false, row.icon, tint, tint, bottom == 0);
+                    text.setTextAndValueAndColorfulIcon(row.text, row.value, false, row.icon, tint, tint, divider);
                 } else if (row.type == MESSAGE) {
                     MessageObject m = row.message;
                     int type = category(m);
                     int tint = color(COLORS[CATEGORY_COLORS[type]]);
                     text.setTextAndValueAndColorfulIcon(title(m), LocaleController.formatDateTime(m.messageOwner.date, true),
-                            false, ICONS[type], tint, tint, bottom == 0);
+                            false, ICONS[type], tint, tint, divider);
                 } else {
-                    text.setTextAndIcon(row.text, row.icon, bottom == 0);
+                    text.setTextAndIcon(row.text, row.icon, divider);
                     text.setColors(Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_windowBackgroundWhiteBlueText);
                 }
             }
@@ -635,7 +733,7 @@ final class SavedSpaceView extends LinearLayout {
         labels[0] = getString(target == 0 ? R.string.ParsiSpaceUnfile : R.string.ParsiSpaceHere);
         icons[0] = R.drawable.msg_folders;
         for (int i = 0; i < children.size(); i++) {
-            labels[i + 1] = children.get(i).name;
+            labels[i + 1] = displayName(children.get(i));
             icons[i + 1] = R.drawable.files_folder;
         }
         if (target != 0) {
@@ -643,7 +741,7 @@ final class SavedSpaceView extends LinearLayout {
             icons[icons.length - 1] = R.drawable.ic_ab_back;
         }
         host.showDialog(new AlertDialog.Builder(getContext(), theme)
-                .setTitle(target == 0 ? getString(R.string.ParsiSpaceChoose) : store.path(target))
+                .setTitle(target == 0 ? getString(R.string.ParsiSpaceChoose) : displayPath(target))
                 .setItems(labels, icons, (d, index) -> {
                     if (index == 0) {
                         if (!messages.containsKey(m.getId())) return;
@@ -731,7 +829,7 @@ final class SavedSpaceView extends LinearLayout {
         BottomSheet sheet = new BottomSheet.Builder(getContext(), false, theme)
                 .setTitle(title(m)).setCustomView(scroll).create();
         if (!store.label(id).isEmpty()) field(box, R.string.ParsiSpaceOriginal, original(m), false);
-        field(box, R.string.ParsiSpacePath, place == 0 ? getString(R.string.ParsiSpaceRoot) : store.path(place), false);
+        field(box, R.string.ParsiSpacePath, place == 0 ? getString(R.string.ParsiSpaceRoot) : displayPath(place), false);
         TLRPC.MessageMedia media = MessageObject.getMedia(m.messageOwner);
         if (media instanceof TLRPC.TL_messageMediaDocument && media.document != null) {
             field(box, R.string.ParsiSpaceType, media.document.mime_type, false);
