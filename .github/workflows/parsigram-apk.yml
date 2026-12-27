@@ -80,7 +80,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 365 -dname "CN=ParsiGram Test" \
             -storepass android -keypass android
           ./gradlew --no-daemon --no-parallel --max-workers=3 --console=plain \
-            -I "$RUNNER_TEMP/arm64.gradle" -Pandroid.injected.build.abi=arm64-v8a \
+            -I "$RUNNER_TEMP/arm64.gradle" -Pandroid.injected.testOnly=false \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test.jks" \
             -Pandroid.injected.signing.store.password=android \
             -Pandroid.injected.signing.key.alias=androiddebugkey \
@@ -105,6 +105,56 @@ jobs:
           test -s dist/ParsiGram-arm64-debug.apk
           sha256sum dist/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify the application ID and installer compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
+          grep '^native-code:' "$RUNNER_TEMP/badging.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/merged.xml"
+          python3 - <<'PY'
+          from xml.etree import ElementTree
+          import os
+          app = ElementTree.parse(os.environ['RUNNER_TEMP'] + '/merged.xml').find('application')
+          flag = app.get('{http://schemas.android.com/apk/res/android}testOnly', 'false')
+          if flag.lower() != 'false':
+              raise SystemExit('Refusing to publish a testOnly APK')
+          print('testOnly =', flag)
+          PY
+
+      - name: Test normal installation on Android 12
+        timeout-minutes: 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-31;google_apis;x86_64"
+          "$sdk/sdkmanager" "platform-tools" "emulator" "$image"
+          echo no | "$sdk/avdmanager" create avd --force -n install31 -k "$image" -d pixel_4
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd install31 -no-window -no-audio -no-snapshot -no-boot-anim \
+            -gpu swiftshader_indirect -cores 2 -memory 3072 -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..120}; do
+            if ! kill -0 "$pid" 2>/dev/null; then tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 31
+          adb shell getprop ro.product.cpu.abilist
+          # Never pass -t here. A normal installation must succeed.
+          adb install dist/ParsiGram-arm64-debug.apk
+          adb shell pm path Parsigram.dezhcode.app.beta | grep -F 'base.apk'
+          echo 'Android 12 installation passed without -t.' >> "$GITHUB_STEP_SUMMARY"
+          adb shell am start -W -n Parsigram.dezhcode.app.beta/org.telegram.ui.LaunchActivity
+          sleep 6
+          adb logcat -b crash -d -t 45
+          adb shell pidof Parsigram.dezhcode.app.beta
+
       - uses: actions/upload-artifact@v4
         with:
           name: ParsiGram-arm64-debug
@@ -112,11 +162,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-
-      - name: Verify the application ID
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
-          grep '^native-code:' "$RUNNER_TEMP/badging.txt"
