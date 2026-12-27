@@ -14,6 +14,8 @@ jobs:
     name: Android ARM64 test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      digest: ${{ steps.digest.outputs.value }}
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '3'
       ANDROID_NDK_VERSION: '27.2.12479018'
@@ -123,6 +125,28 @@ jobs:
           print('testOnly =', flag)
           PY
 
+      - id: digest
+        run: echo "value=$(sha256sum dist/*.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        with:
+          path: dist/ParsiGram-arm64-debug.apk
+          key: install-${{ github.run_id }}-${{ steps.digest.outputs.value }}
+
+  install:
+    name: Android 12 install and launch
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: dist/ParsiGram-arm64-debug.apk
+          key: install-${{ github.run_id }}-${{ needs.apk.outputs.digest }}
+          fail-on-cache-miss: true
+      - name: Match the signed build
+        env:
+          EXPECTED: ${{ needs.apk.outputs.digest }}
+        run: echo "$EXPECTED  dist/ParsiGram-arm64-debug.apk" | sha256sum --check
       - name: Test normal installation on Android 12
         timeout-minutes: 14
         shell: bash
@@ -131,7 +155,14 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-31;google_apis;x86_64"
           "$sdk/sdkmanager" "platform-tools" "emulator" "$image"
-          echo no | "$sdk/avdmanager" create avd --force -n install31 -k "$image" -d pixel_4
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/install31.avd"
+          echo no | "$sdk/avdmanager" create avd --force -n install31 -p "$avd" -k "$image" -d pixel_4
+          test -s "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-31\n' "$avd" > "$ANDROID_AVD_HOME/install31.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb start-server
@@ -152,7 +183,7 @@ jobs:
           echo 'Android 12 installation passed without -t.' >> "$GITHUB_STEP_SUMMARY"
           adb shell am start -W -n Parsigram.dezhcode.app.beta/org.telegram.ui.LaunchActivity
           sleep 6
-          adb logcat -b crash -d -t 45
+          adb logcat -b crash -d | tail -45
           adb shell pidof Parsigram.dezhcode.app.beta
 
       - uses: actions/upload-artifact@v4
