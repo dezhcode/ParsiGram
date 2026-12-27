@@ -606,7 +606,16 @@ public class DownloadController extends BaseController implements NotificationCe
         }
     }
 
+    // Saved Messages is cloud-first. Explicit FileLoader requests (the download
+    // action) bypass these automatic download and preload policy checks.
+    private boolean manualSavedMedia(TLRPC.Message message) {
+        if (message == null) return false;
+        long self = getUserConfig().getClientUserId();
+        return self != 0 && MessageObject.getDialogId(message) == self;
+    }
+
     public boolean canDownloadMedia(MessageObject messageObject) {
+        if (manualSavedMedia(messageObject.messageOwner)) return false;
         if (messageObject.type == MessageObject.TYPE_STORY) {
             if (!SharedConfig.isAutoplayVideo()) return false;
             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
@@ -650,6 +659,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public int canDownloadMediaType(MessageObject messageObject) {
+        if (manualSavedMedia(messageObject.messageOwner)) return 0;
         if (messageObject.type == MessageObject.TYPE_STORY) {
             if (!SharedConfig.isAutoplayVideo()) return 0;
             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
@@ -668,6 +678,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public int canDownloadMediaType(MessageObject messageObject, long overrideSize) {
+        if (manualSavedMedia(messageObject.messageOwner)) return 0;
         if (messageObject.type == MessageObject.TYPE_STORY) {
             if (!SharedConfig.isAutoplayVideo()) return 0;
             TLRPC.TL_messageMediaStory mediaStory = (TLRPC.TL_messageMediaStory) MessageObject.getMedia(messageObject);
@@ -859,6 +870,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public int canDownloadMedia(TLRPC.Message message) {
+        if (manualSavedMedia(message)) return 0;
         if (message == null || message.media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
         }
@@ -940,6 +952,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public int canDownloadMedia(TLRPC.Message message, TLRPC.MessageMedia media) {
+        if (manualSavedMedia(message)) return 0;
         if (message == null || media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
         }

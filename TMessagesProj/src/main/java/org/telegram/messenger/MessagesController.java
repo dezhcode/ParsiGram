@@ -6374,6 +6374,10 @@ public class MessagesController extends BaseController implements NotificationCe
             Integer msgId = (Integer) args[0];
             Integer newMsgId = (Integer) args[1];
             Long did = (Long) args[3];
+            if (did == getUserConfig().getClientUserId() && msgId < 0 && newMsgId > 0) {
+                SavedSpaceStore.confirm(SavedSpaceStore.preferences(currentAccount, did), msgId, newMsgId,
+                        SavedSpaceStore.mediaId((TLRPC.Message) args[2]));
+            }
             ArrayList<MessageObject> dialogMessages = dialogMessage.get(did);
             for (int i = 0; dialogMessages != null && i < dialogMessages.size(); ++i) {
                 MessageObject obj = dialogMessages.get(i);
@@ -16185,6 +16189,7 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             getConnectionsManager().cleanup(type == 2);
         }
+        SavedSpaceStore.preferences(currentAccount, getUserConfig().getClientUserId()).edit().clear().apply();
         getUserConfig().clearConfig();
         SharedPrefsHelper.cleanupAccount(currentAccount);
 

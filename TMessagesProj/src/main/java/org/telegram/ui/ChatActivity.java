@@ -3338,6 +3338,10 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        if (savedSpace != null) {
+            savedSpace.dispose();
+            savedSpace = null;
+        }
         super.onFragmentDestroy();
         if (messageMetricsView != null) {
             messageMetricsView.finish();
@@ -3560,6 +3564,10 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public View createView(Context context) {
         Timer t = Timer.create("ChatActivity.createView");
+        if (savedSpace != null) {
+            savedSpace.dispose();
+            savedSpace = null;
+        }
 
         final GlassEngine glassEngine = getGlassEngine();
         if (parentChatActivity == null) {
@@ -3719,6 +3727,7 @@ public class ChatActivity extends BaseFragment implements
                     topicsPanel.close();
                 }
                 if (id == -1) {
+                    if (savedSpace != null && savedSpace.back(true)) return;
                     if (isInPollAddOptionMode()) {
                         pollAddOptionModeClose();
                     } else if (actionBar.isActionModeShowed()) {
@@ -7830,6 +7839,24 @@ public class ChatActivity extends BaseFragment implements
         }
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
+        // The native chat remains mounted. Never replace the composer or reroute sends.
+        if (chatMode == MODE_DEFAULT && threadMessageId == 0 && !isThreadChat()
+                && dialog_id > 0 && dialog_id == getUserConfig().getClientUserId()
+                && !isReport() && !isInsideContainer && !isInPreviewMode() && parentChatActivity == null) {
+            boolean openSpace = startLoadFromMessageId == 0 && getArguments().getInt("message_id", 0) == 0
+                    && !searching && !getArguments().getBoolean("search", false);
+            savedSpace = new SavedSpaceView(context, this, openSpace, () -> {
+                checkUi_chatListViewVisible();
+                updatePagedownButtonVisibility(false);
+                invalidateChatListViewTopPadding();
+                contentView.requestLayout();
+            });
+            contentView.addView(savedSpace, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
+                    LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
+            checkUi_chatListViewVisible();
+            savedSpace.accept(messages, false);
+        }
+
         contentView.addView(actionBar);
 
         overlayView = new View(context);
@@ -10229,6 +10256,7 @@ public class ChatActivity extends BaseFragment implements
         waitingForLoad.clear();
 
         chatMode = savedDialogId != 0 ? MODE_SAVED : MODE_DEFAULT;
+        if (savedSpace != null) savedSpace.sidebarChanged(savedDialogId != 0);
         setSavedDialog(savedDialogId);
         if (chatMode == MODE_SAVED) {
             getMessagesController().getSavedMessagesController().checkSavedDialogCount(getTopicId());
@@ -12456,6 +12484,9 @@ public class ChatActivity extends BaseFragment implements
         if (actionBar.getVisibility() == View.VISIBLE || parentChatActivity != null) {
             chatListViewPaddingTop += actionBar.getMeasuredHeight();
         }
+        if (savedSpace != null && savedSpace.getVisibility() == View.VISIBLE && !savedSpace.active()) {
+            chatListViewPaddingTop += dp(SavedSpaceView.TAB_HEIGHT);
+        }
         chatListViewPaddingTop += blurredViewTopOffset;
         chatListViewPaddingVisibleOffset = 0;
         chatListViewPaddingTop += contentPanTranslation;
@@ -14363,6 +14394,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void checkScrollForLoad(boolean scroll) {
+        if (savedSpace != null && savedSpace.active()) return;
         if (chatLayoutManager == null || paused || chatAdapter.isFrozen || waitingForGetDifference) {
             return;
         }
@@ -17758,7 +17790,7 @@ public class ChatActivity extends BaseFragment implements
         if (sideControlsButtonsLayout == null) {
             return;
         }
-        boolean show = canShowPagedownButton && !hasTextSelection() && !chatActivityEnterView.isRecordingAudioVideo() && !isInsideContainer && (!searching || getMediaDataController().searchResultMessages.isEmpty());
+        boolean show = (savedSpace == null || !savedSpace.active()) && canShowPagedownButton && !hasTextSelection() && !chatActivityEnterView.isRecordingAudioVideo() && !isInsideContainer && (!searching || getMediaDataController().searchResultMessages.isEmpty());
         if (show) {
             if (animated && (openAnimationStartTime == 0 || SystemClock.elapsedRealtime() < openAnimationStartTime + 150)) {
                 animated = false;
@@ -17881,6 +17913,7 @@ public class ChatActivity extends BaseFragment implements
                         setNonNoveTranslation(y);
                     } else {
                         actionBar.setTranslationY(y);
+                        if (savedSpace != null) savedSpace.setTranslationY(y);
                         if (tagSelector != null) {
                             tagSelector.setTranslationY(contentPanTranslation + (actionBarSearchTags != null ? actionBarSearchTags.getCurrentHeight() : 0));
                         }
@@ -19155,6 +19188,11 @@ public class ChatActivity extends BaseFragment implements
                     int contentWidthSpec = View.MeasureSpec.makeMeasureSpec(allWidth, View.MeasureSpec.EXACTLY);
                     int contentHeightSpec = View.MeasureSpec.makeMeasureSpec(allHeight, View.MeasureSpec.EXACTLY);
                     child.measure(contentWidthSpec, contentHeightSpec);
+                } else if (child == savedSpace) {
+                    int bottomInset = Math.max(windowInsetsStateHolder.getCurrentMaxBottomInset(), chatEmojiViewPadding);
+                    int available = heightSize - bottomInset - Math.max(inputFieldHeight, dp(44)) - dp(14);
+                    int h = savedSpace.active() ? Math.max(0, available) : dp(SavedSpaceView.TAB_HEIGHT);
+                    child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
                 } else if (child == chatListView || child == chatListThanosEffect || child instanceof TextSelectionHelper.TextSelectionOverlay) {
                     int contentWidthSpec = MeasureSpec.makeMeasureSpec(widthSize, MeasureSpec.EXACTLY);
                     int h = allHeight
@@ -19397,6 +19435,7 @@ public class ChatActivity extends BaseFragment implements
         private void setNonNoveTranslation(float y) {
             contentView.setTranslationY(y);
             actionBar.setTranslationY(0);
+            if (savedSpace != null) savedSpace.setTranslationY(0);
             if (tagSelector != null) {
                 tagSelector.setTranslationY((actionBarSearchTags != null ? actionBarSearchTags.getCurrentHeight() : 0));
             }
@@ -21372,6 +21411,9 @@ public class ChatActivity extends BaseFragment implements
             postponedScrollToLastMessageQueryIndex = 0;
         }
         ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
+        if (savedSpace != null && mode == MODE_DEFAULT && (long) args[0] == dialog_id) {
+            savedSpace.accept(messArr, false);
+        }
         layOutWidgetsForSideMenu(messArr);
 
         boolean universalNotify = false;
@@ -22822,6 +22864,7 @@ public class ChatActivity extends BaseFragment implements
                     return;
                 }
                 if (!scheduled) {
+                    if (savedSpace != null && mode == MODE_DEFAULT) savedSpace.accept(arr, true);
                     invalidatePaidMessagesPriceOnIncoming(arr);
                 }
                 processNewMessages(arr);
@@ -23114,6 +23157,7 @@ public class ChatActivity extends BaseFragment implements
             }
             ArrayList<Integer> markAsDeletedMessages = (ArrayList<Integer>) args[0];
             long channelId = (Long) args[1];
+            if (savedSpace != null && channelId == 0 && !scheduled) savedSpace.remove(markAsDeletedMessages);
             boolean update = args.length > 2 && (boolean) args[2];
             boolean sent = args.length > 3 && (boolean) args[3];
             int scheduledMessageId = args.length > 5 ? (int) args[5] : 0;
@@ -23187,6 +23231,9 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             Integer msgId = (Integer) args[0];
+            if (savedSpace != null && !scheduled && (long) args[3] == dialog_id) {
+                savedSpace.confirmed((int) args[1], (TLRPC.Message) args[2]);
+            }
             MessageObject obj = messagesDict[0].get(msgId);
             if (isThreadChat() && pendingSendMessagesDict.size() > 0) {
                 MessageObject object = pendingSendMessagesDict.get(msgId);
@@ -24175,6 +24222,7 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.replaceMessagesObjects) {
             long did = (long) args[0];
             final ArrayList<MessageObject> messageObjects = (ArrayList<MessageObject>) args[1];
+            if (savedSpace != null && did == dialog_id) savedSpace.accept(messageObjects, false);
             if (replyingMessageObject != null) {
                 for (int i = 0; i < messageObjects.size(); ++i) {
                     MessageObject messageObject = messageObjects.get(i);
@@ -24850,6 +24898,7 @@ public class ChatActivity extends BaseFragment implements
                 chatListView.invalidateViews();
             }
         } else if (id == NotificationCenter.didApplyNewTheme) {
+            if (savedSpace != null) savedSpace.updateTheme();
             if (undoView == null || paused) {
                 return;
             }
@@ -27977,9 +28026,11 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private SavedSpaceView savedSpace;
     private boolean checkedSavedMessagesHint;
     private boolean savedMessagesHintShown;
     private void checkSavedMessagesHint() {
+        if (savedSpace != null && savedSpace.active()) return;
         if (checkedSavedMessagesHint)
             return;
         checkedSavedMessagesHint = true;
@@ -35669,6 +35720,8 @@ public class ChatActivity extends BaseFragment implements
             return false;
 //        } else if (chatActivityEnterView != null && chatActivityEnterView.hasBotWebView() && chatActivityEnterView.botCommandsMenuIsShowing() && chatActivityEnterView.onBotWebViewBackPressed()) {
 //            return false;
+        } else if (savedSpace != null && savedSpace.back(invoked)) {
+            return false;
         } else if (chatActivityEnterView != null && chatActivityEnterView.botCommandsMenuIsShowing()) {
             if (invoked) chatActivityEnterView.hideBotCommands();
             return false;
@@ -39572,6 +39625,10 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void onSearchCollapse() {
             searching = false;
+            if (savedSpace != null && chatMode == MODE_DEFAULT) {
+                savedSpace.setVisibility(View.VISIBLE);
+                invalidateChatListViewTopPadding();
+            }
             updatePagedownButtonVisibility(true);
             updateSearchUpDownButtonVisibility(true);
             if (searchCalendarButton != null) {
@@ -39689,6 +39746,10 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void onSearchExpand() {
             searching = true;
+            if (savedSpace != null) {
+                savedSpace.switchMode(false);
+                savedSpace.setVisibility(View.GONE);
+            }
             updatePagedownButtonVisibility(true);
             updateSearchUpDownButtonVisibility(true);
             if ((threadMessageId != 0 && chatMode != MODE_SAVED || UserObject.isReplyUser(currentUser)) && !preventReopenSearchWithText) {
@@ -47362,6 +47423,11 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void checkUi_chatListViewVisible() {
+        // Do not lay out media cells underneath the cloud browser.
+        if (savedSpace != null && savedSpace.active()) {
+            chatListView.setVisibility(View.GONE);
+            return;
+        }
         final boolean visible = animatorSearchResultAsListVisibility.getFloatValue() < 1;
         chatListView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
     }
