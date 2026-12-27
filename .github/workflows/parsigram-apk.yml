@@ -1,0 +1,107 @@
+name: ParsiGram Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/parsigram-apk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Android ARM64 test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      ANDROID_NDK_VERSION: '27.2.12479018'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Fetch pinned native and Android sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 1 2 3; do
+            if git -c http.version=HTTP/1.1 submodule update --init --depth 1 --jobs 4; then
+              break
+            fi
+            if [ "$n" = 3 ]; then exit 1; fi
+            sleep 10
+          done
+          git submodule status
+          df -h .
+
+      - name: Prepare Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION" "cmake;3.22.1"
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Build debug APK from this revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Constrain the app and its native library to the test device's ABI.
+          cat > "$RUNNER_TEMP/arm64.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              if (project.path in [':TMessagesProj', ':TMessagesProj_App']) {
+                  def plugin = project.path == ':TMessagesProj' ? 'com.android.library' : 'com.android.application'
+                  project.pluginManager.withPlugin(plugin) {
+                      project.androidComponents.finalizeDsl { dsl ->
+                          dsl.defaultConfig.ndk.abiFilters.clear()
+                          dsl.defaultConfig.ndk.abiFilters.add('arm64-v8a')
+                          dsl.productFlavors.each { flavor ->
+                              flavor.ndk.abiFilters.clear()
+                              flavor.ndk.abiFilters.add('arm64-v8a')
+                          }
+                      }
+                  }
+              }
+          }
+          GRADLE
+          # Use an ephemeral test key, never the source tree's sample release key.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storetype JKS -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 365 -dname "CN=ParsiGram Test" \
+            -storepass android -keypass android
+          ./gradlew --no-daemon --no-parallel --max-workers=3 --console=plain \
+            -I "$RUNNER_TEMP/arm64.gradle" -Pandroid.injected.build.abi=arm64-v8a \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test.jks" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android \
+            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            :TMessagesProj_App:assembleAfatDebug --stacktrace
+
+      - name: Check APK package, ARM64 libraries and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="ParsiGram-arm64-debug.apk"
+          cp TMessagesProj_App/build/outputs/apk/afat/debug/app.apk "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
+          grep "^native-code:.*arm64-v8a" "$RUNNER_TEMP/badging.txt"
+          unzip -Z1 "$apk" | grep -E '^lib/arm64-v8a/libtmessages.*\.so$'
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParsiGram-arm64-debug
+          path: ParsiGram-arm64-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
