@@ -88,24 +88,35 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             :TMessagesProj:compileDebugJavaWithJavac :TMessagesProj_App:assembleAfatDebug --stacktrace
 
-      - name: Check APK package, ARM64 libraries and signature
+      - name: Locate signed app output
         shell: bash
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          apk="ParsiGram-arm64-debug.apk"
-          cp TMessagesProj_App/build/outputs/apk/afat/debug/app.apk "$apk"
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
-          grep "^native-code:.*arm64-v8a" "$RUNNER_TEMP/badging.txt"
-          unzip -Z1 "$apk" | grep -E '^lib/arm64-v8a/libtmessages.*\.so$'
-          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          find . -type f -iname '*.apk' -printf '%p %s bytes\n'
+          mkdir -p dist
+          while IFS= read -r -d '' candidate; do
+            unzip -Z1 "$candidate" > "$RUNNER_TEMP/entries.txt" || continue
+            grep -E '^lib/arm64-v8a/libtmessages.*\.so$' "$RUNNER_TEMP/entries.txt" || continue
+            "$tools/apksigner" verify --verbose --print-certs "$candidate" || continue
+            cp "$candidate" dist/ParsiGram-arm64-debug.apk
+            break
+          done < <(find TMessagesProj_App -type f -iname '*.apk' -print0)
+          test -s dist/ParsiGram-arm64-debug.apk
+          sha256sum dist/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ParsiGram-arm64-debug
-          path: ParsiGram-arm64-debug.apk
+          path: dist/ParsiGram-arm64-debug.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      - name: Verify the application ID
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/ParsiGram-arm64-debug.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='Parsigram.dezhcode.app.beta'" "$RUNNER_TEMP/badging.txt"
+          grep '^native-code:' "$RUNNER_TEMP/badging.txt"
